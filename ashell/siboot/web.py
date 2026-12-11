@@ -493,6 +493,17 @@ def action(app, r, web):
         if a == "anisette":
             anisette.choose(_s(r, "url"))
             return ok
+        if a == "loopback_relay":
+            host = _s(r, "host").strip()
+            if host:
+                state.write_private(state.path("loopback-relay"), host + "\n")
+            else:
+                try:
+                    os.remove(state.path("loopback-relay"))
+                except OSError:
+                    pass
+            app.check_network()
+            return ok
         if a == "delete_download":
             catalog.delete_kept(_s(r, "file"))
             return ok

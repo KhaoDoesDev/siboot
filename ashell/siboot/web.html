@@ -684,7 +684,7 @@ let lost = 0;          // polls in a row siboot didn't answer
 let quit = false;      // quit from this page
 const ui = {
   route: 'install', settings: false, picker: false, advanced: false,
-  link: '', sourceUrl: '', anisetteUrl: '',
+  link: '', sourceUrl: '', anisetteUrl: '', loopbackRelay: '',
   caps: new Set(RECOMMENDED), appId: null, versionsAsked: null,
   log: null, local: null, localId: 0, upload: null, runPopup: false, loaded: {},
 };
@@ -1665,6 +1665,9 @@ function settingsBody() {
     if (!url) return;
     act('anisette', {url}).then(j => { if (j.ok) { ui.anisetteUrl = ''; render(); } });
   };
+  const useRelay = () => {
+    act('loopback_relay', {host: ui.loopbackRelay.trim()}).then(j => { if (j.ok) render(); });
+  };
   return [
     card(sectionTitle('person', 'Apple ID'),
       a.email ? h('div', {class: 'rows'}, kv('Apple ID', a.email), kv('Team', a.team ? a.team_name + ' (' + a.team + ')' : ''),
@@ -1686,9 +1689,13 @@ function settingsBody() {
       h('div', {class: 'rows'},
         kv('Paired', d.paired ? d.name || 'Yes' : 'No'),
         kv('Loopback', d.vpn == null ? 'Not checked' : d.vpn ? (d.via ? 'On · ' + d.via : 'On') : 'Off'),
+        kv('Loopback relay', S.loopback_relay || 'Not set'),
         S.loopback.wireguard && S.loopback.wireguard.error && kv('WireGuard', 'Another app answers it'),
         (d.mobile || S.mobile.on) && kv('Mobile Data Mode', S.mobile.on ? 'On (beta)' : 'Offered when you start something'),
         kv('Developer Mode', d.devmode == null ? 'Not checked' : d.devmode ? 'On' : 'Off')),
+      h('div', {class: 'linkrow'}, textInput('loopback-relay', {placeholder: 'Relay hostname or IP (blank = none)', value: ui.loopbackRelay,
+        inputmode: 'url', oninput: e => { ui.loopbackRelay = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') useRelay(); }}),
+        secondary('Use', useRelay)),
       taskBox('settings'),
       h('div', {class: 'btns'},
         d.devmode !== true && secondary('Show Developer Mode in Settings', () => act('devmode_show'), {disabled: busy() || !d.paired}),

@@ -259,6 +259,7 @@ class App:
                 "installed": [e.json() for e in entries], "downloads": downloads,
                 "anisette": anisette.chosen() or "", "anisette_servers": anisette.SERVERS,
                 "mobile": dict(i["mobile"]), "loopback": loopback.info(),
+                "loopback_relay": state.read_text("loopback-relay").strip(),
             }
 
     # ------------------------------------------------------------ popups

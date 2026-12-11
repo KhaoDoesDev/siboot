@@ -31,6 +31,20 @@ from . import rppairing, tls_psk, wireguard, xpc
 from .tcp import Reassembler, Stack, TcpError
 
 LOOPBACK = "10.7.0.1"
+def _relay_host():
+    """Configured loopback relay host (state file `loopback-relay`):
+    a tailnet peer running tailscale-pairing-relay, which splices the connection
+    back to this device so the pairing service sees a foreign peer."""
+    try:
+        return state.read_text("loopback-relay").strip().split(":")[0]
+    except Exception:
+        return ""
+
+
+def _loopback():
+    """Where the pairing service answers: the configured relay if any,
+    else 10.7.0.1 through a loopback VPN."""
+    return _relay_host() or LOOPBACK
 PAIRING_PORT = 49152
 
 # The apps that loop 10.7.0.1 back to this iPhone.
@@ -130,13 +144,13 @@ def vpn_up(tries=2, quiet=False):
             time.sleep(0.3)
         wait = 5.0 if at and (netinfo.discover_vpn() or {}).get("kind") == WIREGUARD else 0.8
         try:
-            if tcp_echo(LOOPBACK, wait):
+            if tcp_echo(_loopback(), wait):
                 return True
             if not quiet:
-                log("device: nothing came back from %s" % LOOPBACK)
+                log("device: nothing came back from %s" % _loopback())
         except OSError as e:
             if not quiet:
-                log("device: %s: %s" % (LOOPBACK, e))
+                log("device: %s: %s" % (_loopback(), e))
     return False
 
 
@@ -173,7 +187,7 @@ def route():
     if not vpn_up():
         return not_up_why()
     links = netinfo.links()
-    if links.mobile_only:
+    if links.mobile_only and not (_relay_host() or netinfo._is_cgnat(_loopback())):
         log("device: on mobile data, not Wi-Fi (%s)" % links.summary())
         return MOBILE_DATA_WIREGUARD if loopback_kind() == WIREGUARD else MOBILE_DATA
     return None
@@ -223,18 +237,19 @@ def endpoint():
     e = override_endpoint()
     if e:
         return e
+    log("device: loopback target %s" % _loopback())
     first = [p for p in (_saved_port(), PAIRING_PORT) if p]
     for port in first:
-        k = knock(LOOPBACK, port, 5)
+        k = knock(_loopback(), port, 5)
         if k == ANSWERED:
-            return LOOPBACK, port
+            return _loopback(), port
         if k == SILENT:
             raise NoRoute(NO_ROUTE)
         log("device: port %d refused" % port)
         links = netinfo.links()
-        if links.mobile_only:
+        if links.mobile_only and not (_relay_host() or netinfo._is_cgnat(_loopback())):
             log("device: on mobile data, not Wi-Fi (%s): not knocking on the other ports" % links.summary())
-            raise RefusedOnMobileData(REFUSED_ON_MOBILE_DATA % (LOOPBACK, port))
+            raise RefusedOnMobileData(REFUSED_ON_MOBILE_DATA % (_loopback(), port))
     log("device: %d is not the pairing service; knocking on the other dynamic ports" % PAIRING_PORT)
     started = time.monotonic()
     ports = [p for p in range(PAIRING_PORT + 1, 65536) if p != 62078 and p not in first]
@@ -243,7 +258,7 @@ def endpoint():
             if time.monotonic() - started > 90:
                 break
             chunk = ports[at:at + 32]
-            results = list(pool.map(lambda p: (p, knock(LOOPBACK, p, 0.3)), chunk))
+            results = list(pool.map(lambda p: (p, knock(_loopback(), p, 0.3)), chunk))
             found = next((p for p, k in results if k == ANSWERED), None)
             if found:
                 log("device: the pairing service answers on %d" % found)
@@ -251,7 +266,7 @@ def endpoint():
                     state.write_private(state.path("device-port"), str(found))
                 except OSError:
                     pass
-                return LOOPBACK, found
+                return _loopback(), found
             if all(k == SILENT for _, k in results):
                 raise NoRoute(NO_ROUTE)
     raise OpenError("The device does not answer through the loopback: restart the device and try again.")

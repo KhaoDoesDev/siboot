@@ -104,6 +104,12 @@ def route_address():
     return None
 
 
+def _is_cgnat(addr):
+    """A Tailscale (100.64.0.0/10) address."""
+    parts = (addr or "").split(".")
+    return len(parts) == 4 and parts[0] == "100" and parts[1].isdigit() and 64 <= int(parts[1]) <= 127
+
+
 def _is_vpn(iface, entry):
     """The loopback's tunnel: a utun with an 10.7.x.x address (its own, or
     its peer's: LocalDevVPN's peer is 10.7.0.1)."""
